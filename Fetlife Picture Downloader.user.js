@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name             Fetlife Picture Downloader
-// @version          2
+// @version          3
 // @updateURL        https://raw.githubusercontent.com/wagnerflo/userscripts/refs/heads/main/Fetlife%20Picture%20Downloader.user.js
-// @match            *://fetlife.com/*/pictures/*
+// @match            *://fetlife.com/*
 // @require          https://cdn.jsdelivr.net/gh/CoeJoder/waitForKeyElements.js@v1.3/waitForKeyElements.js
 // @require          https://raw.githubusercontent.com/Adrianotiger/CreateElement/refs/tags/Ver1/dist/cn.min.js
 // @require          https://raw.githubusercontent.com/albell/parse-srcset/refs/tags/v1.0.2/src/parse-srcset.js
@@ -113,6 +113,7 @@ const removeExif = async (buf) => {
 const onClick = async (splide) => {
   const hasSlides = splide.querySelectorAll(".splide__slide").length > 1;
   const slide = splide.querySelector(".splide__slide.is-active");
+  const [slidenum] = slide.id.match("\\d+$");
   const srcset = parseSrcset(slide.querySelector("img[srcset]").getAttribute("srcset"));
   const resp = await GM.xmlHttpRequest({
     method: "GET",
@@ -120,37 +121,47 @@ const onClick = async (splide) => {
     headers: { referer: "https://fetlife.com/" },
     responseType: "arraybuffer",
   });
-	if (resp.status !== 200)
-  	return alert(`Download error ${resp.status}: ${await resp.response.text()}`);
+  if (resp.status !== 200)
+    return alert(`Download error ${resp.status}: ${new TextDecoder().decode(resp.response)}`);
   const mime = resp.responseHeaders.match(/^content-type:\s+(.*)\s*$/mi);
   if (mime === null)
     return alert(`Response has not Content-Type header.`);
   if (mime[1] !== "image/jpeg")
     return alert(`Unsupported MIME in response: ${mime[1]}`);
 	const xmpArrayBuffer = writeXMP(await removeExif(resp.response), {
-    "dc:relation": `${document.location.href}${hasSlides ? `#${slide.id}` : ""}`,
+    "dc:relation": `${document.location.href}${hasSlides ? `#splide01-slide${slidenum}` : ""}`,
   });
   const parts = document.location.pathname.match("^/(.+)/pictures/(\\d+)$");
-  const [slidenum] = slide.id.match("\\d+$");
   saveAs(
-    new Blob([xmpArrayBuffer], { type: mime }),
+    new Blob([xmpArrayBuffer], { type: mime[1] }),
     parts === null
       ? "unknown.jpg"
       : `${parts[1]}_${parts[2]}${hasSlides ? `_${slidenum}` : ""}.jpg`
   );
 }
 
-waitForKeyElements("#splide01", (splide) => {
-  const btn = _CN("button", {
-    "class": "border link text-red-100 border-red-600 bg-red-600 fill-current leading-snug text-sm py-2 px-3.5 hover:text-red-100 hover:bg-red-700 focus:bg-red-700 font-normal",
-    "type": "button",
-  }, [
-    _CN("span", { "class": "whitespace-nowrap"}, ["Download"])
-  ]);
-  btn.addEventListener("click", () => onClick(splide));
-  splide.parentElement.parentElement.appendChild(
-  	_CN("div", { "class": "flex justify-center mt-2.5 mb-3" }, [
-      _CN("div", { "class": "inline-block"}, [btn])
-    ])
-  );
-});
+const isPicturePage = (ur) =>
+  /^\/[^/]+\/pictures\/\d+\/?$/.test(new URL(location.href).pathname);
+
+waitForKeyElements(
+  '[id^="splide"]:not([id*="-"])',
+  (splide) => {
+    if (isPicturePage() && !document.querySelector(".download-picture")) {
+      const btn = _CN("button", {
+        "class": "download-picture border link text-red-100 border-red-600 bg-red-600 fill-current leading-snug text-sm py-2 px-3.5 hover:text-red-100 hover:bg-red-700 focus:bg-red-700 font-normal",
+        "type": "button",
+      }, [
+        _CN("span", { "class": "whitespace-nowrap"}, ["Download"])
+      ]);
+      btn.addEventListener(
+        "click", () => onClick(document.querySelector(SPLIDE_ROOT)));
+      splide.parentElement.parentElement.appendChild(
+        _CN("div", { "class": "flex justify-center mt-2.5 mb-3" }, [
+          _CN("div", { "class": "inline-block"}, [btn])
+        ])
+      );
+    }
+    return true;
+  },
+  false
+);
